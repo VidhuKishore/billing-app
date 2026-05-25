@@ -39,7 +39,7 @@ import { useAuthStore } from '@/store/authStore'
 import { useBillingStore } from '@/store/billingStore'
 import { useInventoryStore } from '@/store/inventoryStore'
 import { cn } from '@/lib/utils'
-import type { SalesBill } from '@/types'
+import type { SalesBill, User } from '@/types'
 
 const INR = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -130,13 +130,13 @@ function StatusBadge({ status }: { status: 'paid' | 'partial' | 'pending' }) {
   return <Badge className="border-[#EF5350]/40 bg-[#EF5350]/10 text-[10px] text-[#EF5350] shadow-[0_0_12px_#EF535025]">Pending</Badge>
 }
 
-function WeeklyRevenueCard({ bills, today }: { bills: SalesBill[]; today: Date }) {
+function WeeklyRevenueCard({ bills, today, className }: { bills: SalesBill[]; today: Date; className?: string }) {
   const weekDays = selectWeeklyRevenue(bills, today)
   const weeklyTotal = weekDays.reduce((sum, day) => sum + day.revenue, 0)
   const avgPerDay = weeklyTotal / 7
 
   return (
-    <Card className="h-full rounded-xl border-border bg-card">
+    <Card className={cn('h-full rounded-xl border-border bg-card', className)}>
       <CardHeader className="pb-2">
         <CardTitle className="text-base text-foreground">Weekly Revenue</CardTitle>
       </CardHeader>
@@ -158,11 +158,11 @@ function WeeklyRevenueCard({ bills, today }: { bills: SalesBill[]; today: Date }
   )
 }
 
-function YearlyRevenueCard({ bills, year }: { bills: SalesBill[]; year: number }) {
+function YearlyRevenueCard({ bills, year, className }: { bills: SalesBill[]; year: number; className?: string }) {
   const yearly = getYearlyData(bills, year)
 
   return (
-    <Card className="h-full rounded-xl border-border bg-card">
+    <Card className={cn('h-full rounded-xl border-border bg-card', className)}>
       <CardHeader className="pb-2">
         <CardTitle className="text-base text-foreground">Yearly Revenue</CardTitle>
         <p className="text-xs text-muted-foreground">Jan - Dec {year}</p>
@@ -211,12 +211,18 @@ function YearlyRevenueCard({ bills, year }: { bills: SalesBill[]; year: number }
   )
 }
 
-function ChartSection({ bills, today }: { bills: SalesBill[]; today: Date }) {
+function ChartSection({ bills, today, user }: { bills: SalesBill[]; today: Date; user: Pick<User, 'role'> }) {
   const year = today.getFullYear()
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <WeeklyRevenueCard bills={bills} today={today} />
-      <YearlyRevenueCard bills={bills} year={year} />
+    <div className="flex flex-col gap-4 lg:flex-row">
+      <WeeklyRevenueCard
+        bills={bills}
+        today={today}
+        className={user.role === 'admin' ? 'w-1/2' : 'w-full'}
+      />
+      {user.role === 'admin' && (
+        <YearlyRevenueCard bills={bills} year={year} className="w-1/2" />
+      )}
     </div>
   )
 }
@@ -250,7 +256,7 @@ function QuickStatsCard({
   )
 }
 
-function AdminDashboard({ name }: { name: string }) {
+function AdminDashboard({ user }: { user: User }) {
   const bills = useBillingStore((state) => state.bills)
   const products = useInventoryStore((state) => state.products)
   const today = new Date()
@@ -268,7 +274,7 @@ function AdminDashboard({ name }: { name: string }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-foreground">{greeting()}, {name.split(' ')[0]}</h1>
+        <h1 className="text-3xl font-bold text-foreground">{greeting()}, {user.name.split(' ')[0]}</h1>
         <p className="mt-1 text-sm text-brand-mid dark:text-brand-light">
           {format(today, 'EEEE, d MMMM yyyy')} - Admin overview
         </p>
@@ -281,7 +287,7 @@ function AdminDashboard({ name }: { name: string }) {
         <KpiCard accent="danger" label="Pending Payments" value={INR.format(collectionStats.pending)} icon={<AlertTriangle size={18} />} sub={`${outstanding.length} bill${outstanding.length !== 1 ? 's' : ''} outstanding`} />
       </div>
 
-      <ChartSection bills={bills} today={today} />
+      <ChartSection bills={bills} today={today} user={user} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="border-border bg-card">
@@ -353,14 +359,14 @@ function AdminDashboard({ name }: { name: string }) {
   )
 }
 
-function BillingDashboard({ name, userId }: { name: string; userId: string }) {
+function BillingDashboard({ user }: { user: User }) {
   const bills = useBillingStore((state) => state.bills)
   const products = useInventoryStore((state) => state.products)
   const today = new Date()
-  const allowedSections = getUserSections(userId)
+  const allowedSections = getUserSections(user.id)
   const sectionNames = allowedSections.map((section) => SECTIONS.find((item) => item.key === section)?.label ?? section).join(' & ')
   const myProducts = products.filter((product) => allowedSections.includes(product.section))
-  const myBills = bills.filter((bill) => bill.createdBy === userId)
+  const myBills = bills.filter((bill) => bill.createdBy === user.id)
   const myTodayBills = myBills.filter((bill) => isSameDay(new Date(bill.date), today))
   const myTotalStock = myProducts.reduce((sum, product) => sum + product.stock, 0)
   const collectionStats = selectCollectionStats(myBills)
@@ -371,7 +377,7 @@ function BillingDashboard({ name, userId }: { name: string; userId: string }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-foreground">{greeting()}, {name.split(' ')[0]}</h1>
+        <h1 className="text-3xl font-bold text-foreground">{greeting()}, {user.name.split(' ')[0]}</h1>
         <p className="mt-1 text-sm text-brand-mid dark:text-brand-light">
           {format(today, 'EEEE, d MMMM yyyy')} - {sectionNames}
         </p>
@@ -383,7 +389,7 @@ function BillingDashboard({ name, userId }: { name: string; userId: string }) {
         <KpiCard accent="primary" label="Revenue Today" value={INR.format(myTodayBills.reduce((sum, bill) => sum + getBillFinalAmount(bill), 0))} icon={<TrendingUp size={18} />} sub="created by you" />
       </div>
 
-      <ChartSection bills={myBills} today={today} />
+      <ChartSection bills={myBills} today={today} user={user} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="border-border bg-card">
@@ -456,7 +462,7 @@ export function DashboardPage() {
     }
   }, [location.pathname, location.state, navigate])
 
-  if (currentUser.role === 'admin') return <AdminDashboard name={currentUser.name} />
+  if (currentUser.role === 'admin') return <AdminDashboard user={currentUser} />
 
-  return <BillingDashboard name={currentUser.name} userId={currentUser.id} />
+  return <BillingDashboard user={currentUser} />
 }
